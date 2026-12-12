@@ -1,71 +1,42 @@
 #!/bin/bash
 
-set -e
+set -eu
 
 OUT_DIR="${OUT_DIR:-out}"
 BASE_URL="${BASE_URL:-https://dl-alexandre.github.io/bible/}"
+SITE="$OUT_DIR/bible"
 
 echo "Building Bible Static Site..."
 echo "Output directory: $OUT_DIR"
 echo "Base URL: $BASE_URL"
-echo ""
+
+# Only replace an existing generated site. OUT_DIR may contain unrelated files.
+if [[ -L "$SITE" || ( -e "$SITE" && ! -d "$SITE" ) ]] ||
+   { [[ -d "$SITE" ]] && [[ -n "$(ls -A "$SITE")" ]] &&
+     [[ ! -f "$SITE/manifest.json" || ! -f "$SITE/index.html" ]]; }; then
+    echo "Refusing to replace unrecognized site directory: $SITE" >&2
+    exit 1
+fi
 
 cargo build --release
 
-echo ""
-echo "Setting up static assets..."
-mkdir -p "$OUT_DIR/static"
-
-if [ -f "static/og-image.png" ]; then
-    cp static/og-image.png "$OUT_DIR/static/" && echo "✅ Copied og-image.png"
-else
-    echo "⚠️  Warning: static/og-image.png not found"
-fi
-
-if [ -f "static/favicon.ico" ]; then
-    cp static/favicon.ico "$OUT_DIR/static/" && echo "✅ Copied favicon.ico"
-else
-    echo "Generating favicon..."
-    python3 scripts/create_favicon.py || echo "⚠️  Warning: Could not generate favicon"
-fi
-
-if [ -f "static/styles.css" ]; then
-    cp static/styles.css "$OUT_DIR/static/" && echo "✅ Copied styles.css"
-else
-    echo "⚠️  Warning: static/styles.css not found"
-fi
-
-if [ -f "static/app.webmanifest" ]; then
-    cp static/app.webmanifest "$OUT_DIR/static/" && echo "✅ Copied app.webmanifest"
-fi
-if [ -f "static/verses.js" ]; then
-    cp static/verses.js "$OUT_DIR/static/" && echo "✅ Copied verses.js"
-fi
-if [ -f "static/search.js" ]; then
-    cp static/search.js "$OUT_DIR/static/" && echo "✅ Copied search.js"
-fi
-if [ -f "static/study.html" ]; then
-    cp static/study.html "$OUT_DIR/static/" && echo "✅ Copied study.html"
-fi
-if [ -f "static/study.js" ]; then
-    cp static/study.js "$OUT_DIR/static/" && echo "✅ Copied study.js"
-fi
-if [ -f "static/search-worker.js" ]; then
-    cp static/search-worker.js "$OUT_DIR/static/" && echo "✅ Copied search-worker.js"
-fi
-if [ -f "static/sw.js" ]; then
-    cp static/sw.js "$OUT_DIR/sw.js" && echo "✅ Copied service worker"
-fi
-
-echo ""
-echo "Generating site..."
+# Generate into an empty tree each time so deleted chapters and assets disappear.
+mkdir -p "$OUT_DIR"
+stage=$(mktemp -d "$OUT_DIR/.build.XXXXXXXX")
+cleanup() {
+    if [[ -d "$stage/previous" && ! -e "$SITE" ]]; then
+        mv "$stage/previous" "$SITE" || return 1
+    fi
+    rm -rf "$stage"
+}
+trap cleanup EXIT
 
 ./target/release/bible-static-generator \
   --datasets datasets/kjv.txt \
   --datasets datasets/asv.txt \
   --datasets datasets/web.txt \
   --datasets datasets/bsb.txt \
-  --out "$OUT_DIR" \
+  --out "$stage" \
   --base-url "$BASE_URL" \
   --minify-json \
   --gzip-json \
@@ -73,39 +44,24 @@ echo "Generating site..."
   --threshold-jaccard 0.70 \
   --threshold-lev 0.15
 
-echo ""
-echo "Merging JSON API files into the site output..."
+echo "Assembling site..."
 for version in kjv asv web bsb; do
-    cp -R "$OUT_DIR/$version/." "$OUT_DIR/bible/$version/"
-    rm -rf "$OUT_DIR/$version"
+    cp -R "$stage/$version/." "$stage/bible/$version/"
+    mv "$stage/search-index-$version.json" "$stage/bible/"
 done
-if [ -f "$OUT_DIR/index.html" ]; then
-    mv "$OUT_DIR/index.html" "$OUT_DIR/bible/index.html"
-fi
-if [ -f "$OUT_DIR/manifest.json" ]; then
-    mv "$OUT_DIR/manifest.json" "$OUT_DIR/bible/manifest.json"
-fi
-if [ -f "$OUT_DIR/sitemap.xml" ]; then
-    mv "$OUT_DIR/sitemap.xml" "$OUT_DIR/bible/sitemap.xml"
-fi
-if [ -f "$OUT_DIR/robots.txt" ]; then
-    mv "$OUT_DIR/robots.txt" "$OUT_DIR/bible/robots.txt"
-fi
-if [ -f "$OUT_DIR/sw.js" ]; then
-    mv "$OUT_DIR/sw.js" "$OUT_DIR/bible/sw.js"
-fi
-for index in "$OUT_DIR"/search-index-*.json; do
-    [ -f "$index" ] && mv "$index" "$OUT_DIR/bible/"
-done
-if [ -f "$OUT_DIR/provenance.html" ]; then
-    mv "$OUT_DIR/provenance.html" "$OUT_DIR/bible/provenance.html"
-fi
-if [ -d "$OUT_DIR/static" ]; then
-    mv "$OUT_DIR/static" "$OUT_DIR/bible/static"
-fi
+mv "$stage"/{index.html,manifest.json,sitemap.xml,robots.txt,provenance.html} "$stage/bible/"
+mkdir -p "$stage/bible/static"
+cp static/{og-image.png,favicon.ico,styles.css,app.webmanifest,verses.js,search.js,study.html,study.js,search-worker.js} "$stage/bible/static/"
+cp static/sw.js "$stage/bible/"
 
-echo ""
-echo "Build complete! Site ready in $OUT_DIR/"
-echo "HTML files: $(find "$OUT_DIR/bible" -name '*.html' | wc -l | tr -d ' ')"
-echo ""
-echo "Static site ready for deployment."
+# Keep the generator's API metadata and schemas available alongside the site.
+cp -R "$stage/schema" "$OUT_DIR/"
+mv "$stage"/{books,versions,crossrefs}.json* "$OUT_DIR/"
+
+if [[ -d "$SITE" ]]; then
+    mv "$SITE" "$stage/previous"
+fi
+mv "$stage/bible" "$SITE"
+
+echo "Build complete! Site ready in $SITE/"
+echo "HTML files: $(find "$SITE" -name '*.html' | wc -l | tr -d ' ')"

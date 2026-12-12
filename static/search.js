@@ -6,12 +6,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     const bookSelect = document.querySelector('#search-book');
     if (!input || !results || !status) return;
 
-    const baseUrl = document.querySelector('html').dataset.baseUrl || '/bible/';
-    const worker = new Worker(`${baseUrl}static/search-worker.js`);
+    const baseUrl = new URL(document.documentElement.dataset.baseUrl || '/bible/', location.href).pathname;
+    const revisions = Object.fromEntries(Array.from(versionSelect?.options || [],
+        option => [option.value, option.dataset.revision]));
+    let worker;
     let debounceTimer;
     let latestRequestId = 0;
 
-    worker.onmessage = event => {
+    const handleWorkerMessage = event => {
         if (event.data.requestId !== latestRequestId) return;
         if (event.data.error) {
             status.textContent = 'Search is unavailable offline until the selected index has been opened once.';
@@ -43,6 +45,16 @@ document.addEventListener('DOMContentLoaded', async () => {
             results.appendChild(item);
         });
     };
+    const ensureWorker = () => {
+        if (worker) return worker;
+
+        worker = new Worker(`${baseUrl}static/search-worker.js`);
+        worker.onmessage = handleWorkerMessage;
+        worker.onerror = () => {
+            status.textContent = 'Search is unavailable right now. Try again when online.';
+        };
+        return worker;
+    };
     const initialVersion = new URLSearchParams(window.location.search).get('version');
     if (initialVersion && versionSelect?.querySelector(`option[value="${initialVersion}"]`)) {
         versionSelect.value = initialVersion;
@@ -51,9 +63,19 @@ document.addEventListener('DOMContentLoaded', async () => {
     if (initialBook && bookSelect?.querySelector(`option[value="${initialBook}"]`)) {
         bookSelect.value = initialBook;
     }
-    if ('serviceWorker' in navigator) {
+    const registerServiceWorker = () => {
+        if (!('serviceWorker' in navigator)) return;
         navigator.serviceWorker.register(`${baseUrl}sw.js`, { scope: baseUrl })
             .catch(error => console.warn('Offline support unavailable:', error));
+    };
+    const scheduleServiceWorker = () => {
+        const delay = navigator.serviceWorker?.controller ? 0 : 10000;
+        window.setTimeout(registerServiceWorker, delay);
+    };
+    if (document.readyState === 'complete') {
+        scheduleServiceWorker();
+    } else {
+        window.addEventListener('load', scheduleServiceWorker, { once: true });
     }
 
     try {
@@ -75,7 +97,7 @@ document.addEventListener('DOMContentLoaded', async () => {
             const requestId = latestRequestId;
             status.textContent = 'Searching...';
             debounceTimer = setTimeout(() => {
-                worker.postMessage({ baseUrl, query, requestId, versions, book: selectedBook });
+                ensureWorker().postMessage({ baseUrl, query, requestId, versions, revisions, book: selectedBook });
             }, 200);
         };
 

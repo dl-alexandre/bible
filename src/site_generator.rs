@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 
 fn encode_segment(value: &str) -> String {
     urlencoding::encode(value).into_owned()
@@ -27,6 +28,7 @@ impl SiteGenerator {
         &self,
         versions: &HashMap<String, HashMap<String, Chapter>>,
         base_url: &str,
+        search_revisions: &HashMap<String, String>,
     ) -> Result<PathBuf> {
         let output_path = self.output_base.join("index.html");
 
@@ -38,7 +40,7 @@ impl SiteGenerator {
 
         let mut html = String::new();
         html.push_str("<!DOCTYPE html>\n");
-        html.push_str("<html lang=\"en\">\n");
+        html.push_str(&format!("<html lang=\"en\" data-base-url=\"{}\">\n", base_url));
         html.push_str("<head>\n");
         html.push_str("  <meta charset=\"UTF-8\">\n");
         html.push_str("  <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">\n");
@@ -56,6 +58,7 @@ impl SiteGenerator {
         html.push_str(&format!("  <meta name=\"twitter:image\" content=\"{}static/og-image.png\">\n", base_url));
         html.push_str(&format!("  <link rel=\"manifest\" href=\"{}static/app.webmanifest\">\n", base_url));
         html.push_str(&format!("  <link rel=\"icon\" href=\"{}static/favicon.ico\" type=\"image/x-icon\">\n", base_url));
+        html.push_str(&format!("  <link rel=\"stylesheet\" href=\"{}static/styles.css\">\n", base_url));
         html.push_str("</head>\n");
         html.push_str("<body>\n");
         html.push_str("  <header>\n");
@@ -74,7 +77,10 @@ impl SiteGenerator {
         html.push_str("      <label for=\"search-version\">Translation</label>\n");
         html.push_str("      <select id=\"search-version\"><option value=\"all\">All translations</option>");
         for (version_code, _) in &version_list {
-            html.push_str(&format!("<option value=\"{}\">{}</option>", version_code, version_code.to_uppercase()));
+            html.push_str(&format!(
+                "<option value=\"{}\" data-revision=\"{}\">{}</option>",
+                version_code, search_revisions[*version_code], version_code.to_uppercase()
+            ));
         }
         html.push_str("</select>\n");
         html.push_str("      <p id=\"search-status\" class=\"search-status\" role=\"status\"></p>\n");
@@ -153,7 +159,8 @@ impl SiteGenerator {
         &self,
         versions: &HashMap<String, HashMap<String, Chapter>>,
         base_url: &str,
-    ) -> Result<()> {
+    ) -> Result<HashMap<String, String>> {
+        let mut revisions = HashMap::new();
         let mut version_codes: Vec<&String> = versions.keys().collect();
         version_codes.sort();
         for version in version_codes {
@@ -175,11 +182,13 @@ impl SiteGenerator {
             }
 
             let output_path = self.output_base.join(format!("search-index-{}.json", version));
-            fs::write(&output_path, serde_json::to_string(&entries)?)
+            let bytes = serde_json::to_vec(&entries)?;
+            revisions.insert(version.clone(), format!("{:x}", Sha256::digest(&bytes)));
+            fs::write(&output_path, bytes)
                 .context("Failed to write search index")?;
             self.logger.info(format!("Generated search index {} ({} entries)", version, entries.len()));
         }
-        Ok(())
+        Ok(revisions)
     }
 
     pub fn generate_provenance(&self, source_files: &[PathBuf], base_url: &str) -> Result<PathBuf> {

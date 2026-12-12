@@ -23,7 +23,7 @@ class PageParser(HTMLParser):
 def target_path(root, href):
     parsed = urlparse(href)
     if parsed.scheme or parsed.netloc:
-        if parsed.netloc and parsed.netloc != "dl-alexandre.github.io":
+        if parsed.netloc and parsed.netloc not in ("dl-alexandre.github.io", "dl-alexandre.ddns.net"):
             return None
     path = unquote(parsed.path)
     if not path.startswith("/bible/"):

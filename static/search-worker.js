@@ -26,11 +26,11 @@ async function readCachedIndex(key) {
     }
 }
 
-async function writeCachedIndex(key, entries) {
+async function writeCachedIndex(key, record) {
     try {
         const database = await openDatabase();
         await new Promise((resolve, reject) => {
-            const request = database.transaction('indexes', 'readwrite').objectStore('indexes').put(entries, key);
+            const request = database.transaction('indexes', 'readwrite').objectStore('indexes').put(record, key);
             request.onsuccess = resolve;
             request.onerror = () => reject(request.error);
         });
@@ -39,31 +39,39 @@ async function writeCachedIndex(key, entries) {
     }
 }
 
-async function loadIndex(baseUrl, version) {
-    if (!indexRequests.has(version)) {
-        const cacheKey = `${baseUrl}:${version}`;
+async function loadIndex(baseUrl, version, revision) {
+    const cacheKey = `${baseUrl}:${version}`;
+    const url = `${baseUrl}search-index-${version}.json` +
+        (revision ? `?rev=${encodeURIComponent(revision)}` : '');
+    if (!indexRequests.has(url)) {
         const request = readCachedIndex(cacheKey).then(async cached => {
-            if (cached) return cached;
-            const response = await fetch(`${baseUrl}search-index-${version}.json`);
-            if (!response.ok) throw new Error(`Search index: ${response.status}`);
-            const entries = (await response.json()).map(entry => {
-                entry.searchText = `${entry.v} ${entry.b} ${entry.c} ${entry.t}`.toLowerCase();
-                return entry;
-            });
-            await writeCachedIndex(cacheKey, entries);
-            return entries;
-        })
-            .catch(error => {
-                indexRequests.delete(version);
+            if (revision && cached?.revision === revision) return cached.entries;
+            try {
+                const response = await fetch(url, { cache: 'no-cache' });
+                if (!response.ok) throw new Error(`Search index: ${response.status}`);
+                const entries = (await response.json()).map(entry => {
+                    entry.searchText = `${entry.v} ${entry.b} ${entry.c} ${entry.t}`.toLowerCase();
+                    return entry;
+                });
+                // Keep one revision per translation, replacing legacy arrays on upgrade.
+                if (revision) await writeCachedIndex(cacheKey, { revision, entries });
+                return entries;
+            } catch (error) {
+                // Older cached pages cannot specify which revision to request.
+                if (!revision && cached) return Array.isArray(cached) ? cached : cached.entries;
                 throw error;
-            });
-        indexRequests.set(version, request);
+            }
+        }).catch(error => {
+            indexRequests.delete(url);
+            throw error;
+        });
+        indexRequests.set(url, request);
     }
-    return indexRequests.get(version);
+    return indexRequests.get(url);
 }
 
 self.onmessage = async event => {
-    const { baseUrl, query, requestId, versions, book } = event.data;
+    const { baseUrl, query, requestId, versions, revisions = {}, book } = event.data;
     latestRequestId = Math.max(latestRequestId, requestId);
     const normalized = query.trim().toLowerCase();
     const matches = [];
@@ -82,13 +90,16 @@ self.onmessage = async event => {
 
     try {
         for (const version of versions) {
-            const entries = await loadIndex(baseUrl, version);
+            const entries = await loadIndex(baseUrl, version, revisions[version]);
             if (requestId !== latestRequestId) return;
 
             for (const entry of entries) {
                 if (book !== 'all' && entry.b !== book) continue;
                 const position = entry.searchText.indexOf(normalized);
-                const score = position >= 0 ? 1000 - position : fuzzyScore(entry.searchText);
+                // A fuzzy score is at most one. Every exact match wins, even late in a chapter.
+                const score = position >= 0
+                    ? 1 + 1 / (position + 1)
+                    : fuzzyScore(entry.searchText) / normalized.length;
                 if (!score) continue;
                 const textPosition = entry.t.toLowerCase().indexOf(normalized);
                 matches.push({
@@ -107,7 +118,12 @@ self.onmessage = async event => {
 
         matches.sort((a, b) => b.score - a.score);
         const candidates = matches.slice(0, 50);
-        await Promise.all(candidates.map(async entry => {
+        // Only resolve verse-level anchors for the first few results. The chapter
+        // index already contains the searchable text, so fetching 50 chapter JSON
+        // files made common searches unnecessarily expensive on mobile networks.
+        // Chapter JSON is optional offline. Keep the index snippet on any failure.
+        await Promise.allSettled(candidates.slice(0, 12).map(async entry => {
+            if (!entry.s.toLowerCase().includes(normalized)) return;
             const response = await fetch(entry.j);
             if (!response.ok) return;
             const data = await response.json();

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bible-shell-v2';
+const CACHE_NAME = 'bible-shell-v5';
 const MAX_DYNAMIC_ENTRIES = 80;
 const SHELL = [
   '/bible/',
@@ -17,30 +17,69 @@ self.addEventListener('install', event => {
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys => Promise.all(
-      keys.filter(key => key !== CACHE_NAME).map(key => caches.delete(key))
+      keys.filter(key => key.startsWith('bible-shell-') && key !== CACHE_NAME).map(key => caches.delete(key))
     ))
   );
   self.clients.claim();
 });
 
+async function cacheResponse(request, response) {
+  if (!response.ok) return;
+
+  const cache = await caches.open(CACHE_NAME);
+  await cache.put(request, response.clone());
+  const keys = await cache.keys();
+  const dynamicKeys = keys.filter(key => !SHELL.includes(new URL(key.url).pathname));
+  for (const key of dynamicKeys.slice(0, Math.max(0, dynamicKeys.length - MAX_DYNAMIC_ENTRIES))) {
+    await cache.delete(key);
+  }
+}
+
+function fetchAndCache(request) {
+  return fetch(request).then(response => {
+    cacheResponse(request, response).catch(() => {});
+    return response;
+  });
+}
+
 self.addEventListener('fetch', event => {
-  if (event.request.method !== 'GET' || !event.request.url.startsWith(self.location.origin)) return;
+  const { origin, pathname: requestPath, searchParams } = new URL(event.request.url);
+  if (event.request.method !== 'GET' || origin !== self.location.origin || !requestPath.startsWith('/bible/')) return;
+  const isStaticAsset = requestPath.startsWith('/bible/static/');
+  const isSearchIndex = requestPath.startsWith('/bible/search-index-');
+  const isDocument = requestPath === '/bible/' || requestPath.endsWith('/') || requestPath.endsWith('.html');
+
+  if (isStaticAsset || (isSearchIndex && searchParams.has('rev'))) {
+    event.respondWith(
+      caches.match(event.request)
+        .then(cached => cached || fetchAndCache(event.request))
+    );
+    return;
+  }
+
+  // The homepage supplies the current search index revisions.
+  if (requestPath === '/bible/' || requestPath === '/bible/index.html') {
+    event.respondWith(fetchAndCache(event.request).catch(() => caches.match('/bible/')));
+    return;
+  }
+
+  if (isDocument) {
+    event.respondWith(
+      caches.match(event.request).then(cached => {
+        const refresh = fetchAndCache(event.request);
+        if (cached) {
+          event.waitUntil(refresh.catch(() => undefined));
+          return cached;
+        }
+        return refresh;
+      }).catch(() => caches.match(event.request).then(cached => cached || caches.match('/bible/')))
+    );
+    return;
+  }
 
   event.respondWith(
-    fetch(event.request)
-      .then(response => {
-        const copy = response.clone();
-        caches.open(CACHE_NAME).then(async cache => {
-          await cache.put(event.request, copy);
-          const keys = await cache.keys();
-          const dynamicKeys = keys.filter(key => !SHELL.includes(new URL(key.url).pathname));
-          for (const key of dynamicKeys.slice(0, Math.max(0, dynamicKeys.length - MAX_DYNAMIC_ENTRIES))) {
-            await cache.delete(key);
-          }
-        });
-        return response;
-      })
-      .catch(() => caches.match(event.request).then(cached => cached || caches.match('/bible/')))
+    fetchAndCache(event.request)
+      .catch(() => caches.match(event.request).then(cached => cached || Response.error()))
   );
 });
 

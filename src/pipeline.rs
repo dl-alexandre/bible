@@ -370,8 +370,11 @@ impl ProcessingPipeline {
         let site_generator = SiteGenerator::new(output_dir, self.logger.clone())
             .context("Failed to create site generator")?;
 
+        let search_revisions = site_generator
+            .generate_search_index(all_versions, base_url)
+            .context("Failed to generate search index")?;
         site_generator
-            .generate_index(all_versions, base_url)
+            .generate_index(all_versions, base_url, &search_revisions)
             .context("Failed to generate index")?;
 
         site_generator

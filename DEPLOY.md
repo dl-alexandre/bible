@@ -24,7 +24,7 @@
 
 ### Custom Base URL
 ```bash
-BASE_URL="https://your-custom-url.com" ./scripts/build.sh
+BASE_URL="https://your-custom-url.com/bible/" ./scripts/build.sh
 ```
 
 ### Manual Build
@@ -63,24 +63,26 @@ cargo build --release
 - `--log-dir`: Log directory (default: `logs`)
 - `--validate-only`: Validate schemas without generating
 
-## Output
+## Local deployment
 
-The build generates:
-- **HTML files**: `out/bible/{version}/{book}/{chapter}.html`
-- **Index page**: `out/index.html`
-- **Sitemap**: `out/sitemap.xml`
-- **Manifest**: `out/manifest.json`
-- **Static assets**: `out/static/`
+Run `./scripts/deploy-local.sh` from the repository root with Python 3, Cargo and Bash installed. The script builds for `https://dl-alexandre.ddns.net/bible/`, stages and checks the site, then replaces `/Users/developer/Public/bible`. The previous deployment stays in `/Users/developer/Public/.bible.previous`. Run `./scripts/deploy-local.sh --rollback` to swap the two releases without rebuilding.
 
-JSON chapter files are automatically removed (HTML-only mode).
+For a different host, set `BASE_URL` to its full URL ending in `/bible/`. Set `LOCAL_ROOT` to an absolute path outside `OUT_DIR`. Use the same destination for rollback. Existing nonempty destinations must contain a valid Bible site.
 
-## GitHub Actions
+## Output and verification
 
-The workflow automatically:
-1. Builds the Rust binary
-2. Generates the site with correct base URL
-3. Validates output
-4. Deploys to GitHub Pages
+The complete website lives under `out/bible/`, including the homepage, manifest, search indexes, static assets, service worker, chapter HTML and JSON. Each build replaces that generated directory. Keep custom files elsewhere.
 
-No manual steps needed after pushing!
+```bash
+cargo test --locked
+node --test tests/*.test.js
+./scripts/test-build.sh
+python3 scripts/test_deploy_local.py
+./scripts/build.sh
+python3 scripts/check_output.py out/bible
+python3 scripts/check_features.py out/bible
+```
 
+## GitHub Pages
+
+Pushes to the default branch trigger GitHub Actions to generate, validate and deploy the Pages site. The local Caddy deployment runs separately.

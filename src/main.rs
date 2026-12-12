@@ -216,9 +216,6 @@ fn main() -> Result<()> {
         .generate_robots_txt()
         .context("Failed to generate robots.txt")?;
     site_generator
-        .generate_search_index(&all_versions, &cli.base_url)
-        .context("Failed to generate search index")?;
-    site_generator
         .generate_provenance(&source_files, &cli.base_url)
         .context("Failed to generate provenance page")?;
 

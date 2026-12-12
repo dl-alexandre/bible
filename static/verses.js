@@ -303,9 +303,19 @@ document.addEventListener('DOMContentLoaded', function () {
         showToast('Offline chapter cache cleared');
     });
 
-    if ('serviceWorker' in navigator && page.dataset.baseUrl) {
+    const registerServiceWorker = () => {
+        if (!('serviceWorker' in navigator) || !page.dataset.baseUrl) return;
         navigator.serviceWorker.register(`${page.dataset.baseUrl}sw.js`, {
             scope: page.dataset.baseUrl
         }).catch(error => console.warn('Offline support unavailable:', error));
+    };
+    const scheduleServiceWorker = () => {
+        const delay = navigator.serviceWorker?.controller ? 0 : 10000;
+        window.setTimeout(registerServiceWorker, delay);
+    };
+    if (document.readyState === 'complete') {
+        scheduleServiceWorker();
+    } else {
+        window.addEventListener('load', scheduleServiceWorker, { once: true });
     }
 });
