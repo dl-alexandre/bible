@@ -12,6 +12,16 @@ mkdir -p bin target/release static scripts
 echo 'import os, sys; sys.exit(os.environ["BUILD"] == "invalid")' > scripts/check_datasets.py
 cp "$root"/static/* static/
 printf '#!/bin/sh\nexit 0\n' > bin/cargo
+# Simulate Finder writing a file as the previous output is being removed.
+cat > bin/rm <<'REMOVE'
+#!/bin/bash
+if [[ "${BUILD:-}" == second && "$2" == "$OUT_DIR"/.build.* && ! -e retried ]]; then
+    touch retried "$2/previous/.DS_Store"
+    exit 1
+fi
+exec /bin/rm "$@"
+REMOVE
+chmod +x bin/rm
 cat > target/release/bible-static-generator <<'GENERATOR'
 #!/bin/bash
 set -eu
@@ -42,6 +52,7 @@ for build in first second third; do
     done
     touch "$site/static/stale.js" "$site/kjv/John/old.html"
 done
+[[ -f retried ]]
 if BUILD=invalid "$root/scripts/build.sh" > /dev/null; then exit 1; fi
 if BUILD=broken "$root/scripts/build.sh" > /dev/null; then exit 1; fi
 [[ "$(cat "$site/kjv/John/3.json")" == third ]]

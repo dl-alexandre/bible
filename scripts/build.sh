@@ -27,7 +27,8 @@ cleanup() {
     if [[ -d "$stage/previous" && ! -e "$SITE" ]]; then
         mv "$stage/previous" "$SITE" || return 1
     fi
-    rm -rf "$stage"
+    # Finder can recreate .DS_Store during a long recursive removal.
+    rm -rf "$stage" 2>/dev/null || rm -rf "$stage"
 }
 trap cleanup EXIT
 
