@@ -7,7 +7,9 @@ trap 'rm -rf "$work"' EXIT
 cd "$work"
 export OUT_DIR="$work/test output"
 export PATH="$work/bin:$PATH"
-mkdir -p bin target/release static
+mkdir -p bin target/release static scripts
+# Packaging fixtures have no scripture text. Exercise the validation failure path.
+echo 'import os, sys; sys.exit(os.environ["BUILD"] == "invalid")' > scripts/check_datasets.py
 cp "$root"/static/* static/
 printf '#!/bin/sh\nexit 0\n' > bin/cargo
 cat > target/release/bible-static-generator <<'GENERATOR'
@@ -33,12 +35,14 @@ for build in first second third; do
     echo "$build" > static/search.js
     BUILD=$build "$root/scripts/build.sh" > /dev/null
     [[ ! -e "$site/static/static" && ! -e "$site/static/stale.js" && ! -e "$site/kjv/John/old.html" ]]
+    [[ -f "$site/crossrefs.json" && -f "$site/schema/chapter.json" ]]
     [[ -f "$OUT_DIR/schema/chapter.json" && -f "$OUT_DIR/books.json.gz" ]]
     for file in static/search.js kjv/John/3.html kjv/John/3.json search-index-kjv.json; do
         [[ "$(cat "$site/$file")" == "$build" ]]
     done
     touch "$site/static/stale.js" "$site/kjv/John/old.html"
 done
+if BUILD=invalid "$root/scripts/build.sh" > /dev/null; then exit 1; fi
 if BUILD=broken "$root/scripts/build.sh" > /dev/null; then exit 1; fi
 [[ "$(cat "$site/kjv/John/3.json")" == third ]]
 [[ -z "$(find "$OUT_DIR" -name '.build.*')" ]]

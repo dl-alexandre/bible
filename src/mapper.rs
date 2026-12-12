@@ -12,6 +12,33 @@ use strsim::normalized_levenshtein;
 #[cfg(test)]
 use tempfile;
 
+pub const EDITION_OMISSION: &str = "No separate verse in this edition's main text";
+
+fn omitted_by_edition(version: &str, reference: &str) -> bool {
+    match reference {
+        "Luke.17.36" | "Acts.8.37" | "Acts.15.34" | "Acts.24.7" => {
+            matches!(version, "web" | "asv" | "bsb")
+        }
+        "Matthew.17.21" | "Matthew.18.11" | "Matthew.23.14" | "Mark.7.16"
+        | "Mark.9.44" | "Mark.9.46" | "Mark.11.26" | "Mark.15.28" | "Luke.23.17"
+        | "John.5.4" | "Acts.28.29" | "Romans.16.24" => matches!(version, "asv" | "bsb"),
+        _ => false,
+    }
+}
+
+// The WEB places the closing doxology at the end of Romans 14.
+fn alternate_reference(version: &str, reference: &str) -> Option<&'static str> {
+    match (version, reference) {
+        ("web", "Romans.16.25") => Some("Romans.14.24"),
+        ("web", "Romans.16.26") => Some("Romans.14.25"),
+        ("web", "Romans.16.27") => Some("Romans.14.26"),
+        ("asv" | "bsb" | "kjv", "Romans.14.24") => Some("Romans.16.25"),
+        ("asv" | "bsb" | "kjv", "Romans.14.25") => Some("Romans.16.26"),
+        ("asv" | "bsb" | "kjv", "Romans.14.26") => Some("Romans.16.27"),
+        _ => None,
+    }
+}
+
 pub fn canonical_ref(book: &str, chapter: u32, verse: &str) -> String {
     format!("{}.{}.{}", book, chapter, verse)
 }
@@ -120,33 +147,30 @@ impl CrossVersionMapper {
             let mut version_map: HashMap<String, MappingEntry> = HashMap::new();
 
             for version_code in &version_list {
-                let reason = if let Some(book_map) = versions.get(version_code) {
-                    if let Some(chapter_data) = book_map.get(&format!("{}.{}", book, chapter)) {
-                        if let Some(_verse_obj) = chapter_data.verses.get(&verse) {
-                            let ref_str = crate::mapper::canonical_ref(&book, chapter, &verse);
-                            version_map.insert(version_code.clone(), MappingEntry::Ref { ref_: ref_str });
-                            continue;
-                        } else {
-                            if let Some(scheme) = self.versification_schemes.get(version_code) {
-                                format!("versification_mismatch ({})", scheme)
-                            } else {
-                                format!("Verse {} not found in {}.{}", verse, book, chapter)
-                            }
-                        }
+                let chapters = &versions[version_code];
+                let local = chapters.get(&format!("{}.{}", book, chapter));
+                let entry = if local.is_some_and(|c| c.verses.contains_key(&verse)) {
+                    MappingEntry::Ref { ref_: canonical_ref_str.clone() }
+                } else if let Some(target) = alternate_reference(version_code, canonical_ref_str) {
+                    let (key, number) = target.rsplit_once('.').unwrap();
+                    if chapters.get(key).is_some_and(|c| c.verses.contains_key(number)) {
+                        MappingEntry::Ref { ref_: target.to_owned() }
                     } else {
-                        format!("Chapter {} not found in {}", chapter, book)
+                        MappingEntry::Null { ref_: None, reason: format!("Missing target {target}") }
                     }
                 } else {
-                    "Version not available".to_string()
+                    let reason = if local.is_none() {
+                        format!("Chapter {} not found in {}", chapter, book)
+                    } else if omitted_by_edition(version_code, canonical_ref_str) {
+                        EDITION_OMISSION.to_owned()
+                    } else if let Some(scheme) = self.versification_schemes.get(version_code) {
+                        format!("versification_mismatch ({})", scheme)
+                    } else {
+                        format!("Verse {} not found in {}.{}", verse, book, chapter)
+                    };
+                    MappingEntry::Null { ref_: None, reason }
                 };
-
-                version_map.insert(
-                    version_code.clone(),
-                    MappingEntry::Null {
-                        ref_: None,
-                        reason,
-                    },
-                );
+                version_map.insert(version_code.clone(), entry);
             }
 
             self.detect_enhanced_conflicts(&canonical_ref_str, &version_map, &mut conflicts, versions);
@@ -569,7 +593,7 @@ impl CrossVersionMapper {
         for (canonical_ref_str, version_map) in &mut base_mappings.mappings {
             for (version_code, entry) in version_map.iter_mut() {
                 if let MappingEntry::Null { reason, .. } = entry {
-                    if !reason.contains("versification_mismatch") {
+                    if reason.starts_with("Verse ") {
                         if let Some((book, chapter, _verse)) =
                             parse_canonical_ref(canonical_ref_str).ok()
                         {

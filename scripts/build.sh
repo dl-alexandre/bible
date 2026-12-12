@@ -54,6 +54,11 @@ mkdir -p "$stage/bible/static"
 cp static/{og-image.png,favicon.ico,styles.css,app.webmanifest,verses.js,search.js,study.html,study.js,search-worker.js} "$stage/bible/static/"
 cp static/sw.js "$stage/bible/"
 
+cp "$stage"/{books,versions,crossrefs}.json* "$stage/bible/"
+cp -R "$stage/schema" "$stage/bible/"
+
+python3 scripts/check_datasets.py datasets "$stage/bible"
+
 # Keep the generator's API metadata and schemas available alongside the site.
 cp -R "$stage/schema" "$OUT_DIR/"
 mv "$stage"/{books,versions,crossrefs}.json* "$OUT_DIR/"

@@ -203,7 +203,16 @@ document.addEventListener('DOMContentLoaded', function () {
                 row.appendChild(numberCell);
                 responses.forEach(([, data]) => {
                     const cell = document.createElement('td');
-                    cell.textContent = data.verses?.[number] || 'Verse unavailable';
+                    const mapping = data.extensions?.crossrefs?.[number];
+                    if (mapping?.ref) {
+                        const [bookName, targetChapter, verse] = mapping.ref.split('.');
+                        const link = document.createElement('a');
+                        link.href = `${baseUrl}${data.version}/${encodeURIComponent(bookName)}/${targetChapter}.html#v${verse}`;
+                        link.textContent = `${bookName} ${targetChapter}:${verse}`;
+                        cell.appendChild(link);
+                    } else {
+                        cell.textContent = data.verses?.[number] || mapping?.reason || 'Verse unavailable';
+                    }
                     row.appendChild(cell);
                 });
                 body.appendChild(row);

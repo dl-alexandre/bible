@@ -87,6 +87,7 @@ impl JsonGenerator {
         &self,
         chapter: &Chapter,
         version_code: &str,
+        extensions: Value,
     ) -> Result<PathBuf> {
         let book_dir = self
             .output_base
@@ -113,7 +114,7 @@ impl JsonGenerator {
             version: version_code.to_string(),
             verses: verses_map,
             metadata: chapter.metadata.clone(),
-            extensions: json!({}),
+            extensions,
         };
 
         let json_str = if self.minify {
@@ -382,7 +383,7 @@ mod tests {
         let chapter = create_test_chapter();
         
         let output_path = generator
-            .generate_chapter_json(&chapter, "kjv")
+            .generate_chapter_json(&chapter, "kjv", json!({}))
             .unwrap();
         
         assert!(output_path.exists());
@@ -411,8 +412,8 @@ mod tests {
         let generator2 = JsonGenerator::new(temp_dir2.path(), logger, false, false).unwrap();
         let chapter = create_test_chapter();
         
-        let path1 = generator1.generate_chapter_json(&chapter, "kjv").unwrap();
-        let path2 = generator2.generate_chapter_json(&chapter, "kjv").unwrap();
+        let path1 = generator1.generate_chapter_json(&chapter, "kjv", json!({})).unwrap();
+        let path2 = generator2.generate_chapter_json(&chapter, "kjv", json!({})).unwrap();
         
         let json1 = std::fs::read_to_string(&path1).unwrap();
         let json2 = std::fs::read_to_string(&path2).unwrap();
@@ -433,8 +434,8 @@ mod tests {
         let generator_minified = JsonGenerator::new(temp_dir.path(), logger, true, false).unwrap();
         let chapter = create_test_chapter();
         
-        let pretty_path = generator_pretty.generate_chapter_json(&chapter, "kjv").unwrap();
-        let minified_path = generator_minified.generate_chapter_json(&chapter, "kjv").unwrap();
+        let pretty_path = generator_pretty.generate_chapter_json(&chapter, "kjv", json!({})).unwrap();
+        let minified_path = generator_minified.generate_chapter_json(&chapter, "kjv", json!({})).unwrap();
         
         let pretty_json = std::fs::read_to_string(&pretty_path).unwrap();
         let minified_json = std::fs::read_to_string(&minified_path).unwrap();
@@ -457,7 +458,7 @@ mod tests {
         let generator = JsonGenerator::new(temp_dir.path(), logger, false, true).unwrap();
         let chapter = create_test_chapter();
         
-        let json_path = generator.generate_chapter_json(&chapter, "kjv").unwrap();
+        let json_path = generator.generate_chapter_json(&chapter, "kjv", json!({})).unwrap();
         let gz_path = json_path.with_extension("json.gz");
         
         assert!(json_path.exists(), "Original JSON should exist");
@@ -538,7 +539,7 @@ mod tests {
         let generator = JsonGenerator::new(temp_dir.path(), logger, true, false).unwrap();
         let chapter = create_test_chapter();
         
-        let output_path = generator.generate_chapter_json(&chapter, "kjv").unwrap();
+        let output_path = generator.generate_chapter_json(&chapter, "kjv", json!({})).unwrap();
         let json_size = std::fs::metadata(&output_path).unwrap().len();
         
         assert!(json_size < 10_000, "Chapter JSON should be under reasonable size limit");
@@ -579,10 +580,10 @@ mod tests {
         let generator = JsonGenerator::new(temp_dir.path(), logger, false, false).unwrap();
         let chapter = create_test_chapter();
         
-        let path1 = generator.generate_chapter_json(&chapter, "kjv").unwrap();
+        let path1 = generator.generate_chapter_json(&chapter, "kjv", json!({})).unwrap();
         let json1 = std::fs::read_to_string(&path1).unwrap();
         
-        let path2 = generator.generate_chapter_json(&chapter, "kjv").unwrap();
+        let path2 = generator.generate_chapter_json(&chapter, "kjv", json!({})).unwrap();
         let json2 = std::fs::read_to_string(&path2).unwrap();
         
         let parsed1: ChapterJson = serde_json::from_str(&json1).unwrap();

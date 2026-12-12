@@ -56,18 +56,18 @@ impl ManifestGenerator {
         sorted_checksums.sort_by_key(|(k, _)| k.clone());
 
         let api_endpoints = ApiEndpoints {
-            versions: "/versions.json".to_string(),
-            books: "/books.json".to_string(),
-            crossrefs: "/crossrefs.json".to_string(),
-            chapters: "/{version}/{book}/{chapter}.json".to_string(),
+            versions: "versions.json".to_string(),
+            books: "books.json".to_string(),
+            crossrefs: "crossrefs.json".to_string(),
+            chapters: "{version}/{book}/{chapter}.json".to_string(),
         };
 
         let mut schema_locations = HashMap::new();
-        schema_locations.insert("manifest".to_string(), format!("/schema/manifest-{}.json", schema_version));
-        schema_locations.insert("chapter".to_string(), format!("/schema/chapter-{}.json", schema_version));
-        schema_locations.insert("crossrefs".to_string(), format!("/schema/crossrefs-{}.json", schema_version));
-        schema_locations.insert("versions".to_string(), format!("/schema/versions-{}.json", schema_version));
-        schema_locations.insert("books".to_string(), format!("/schema/books-{}.json", schema_version));
+        schema_locations.insert("manifest".to_string(), format!("schema/manifest-{}.json", schema_version));
+        schema_locations.insert("chapter".to_string(), format!("schema/chapter-{}.json", schema_version));
+        schema_locations.insert("crossrefs".to_string(), format!("schema/crossrefs-{}.json", schema_version));
+        schema_locations.insert("versions".to_string(), format!("schema/versions-{}.json", schema_version));
+        schema_locations.insert("books".to_string(), format!("schema/books-{}.json", schema_version));
 
         let mapper_thresholds = mapper_thresholds.map(|(jaccard, levenshtein)| {
             crate::models::MapperThresholds {
@@ -308,10 +308,10 @@ mod tests {
         
         let manifest = generator.generate_manifest(&versions, checksums, "1.0", None, None, None).unwrap();
         
-        assert_eq!(manifest.api_endpoints.versions, "/versions.json");
-        assert_eq!(manifest.api_endpoints.books, "/books.json");
-        assert_eq!(manifest.api_endpoints.crossrefs, "/crossrefs.json");
-        assert_eq!(manifest.api_endpoints.chapters, "/{version}/{book}/{chapter}.json");
+        assert_eq!(manifest.api_endpoints.versions, "versions.json");
+        assert_eq!(manifest.api_endpoints.books, "books.json");
+        assert_eq!(manifest.api_endpoints.crossrefs, "crossrefs.json");
+        assert_eq!(manifest.api_endpoints.chapters, "{version}/{book}/{chapter}.json");
     }
 
     #[test]

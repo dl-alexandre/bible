@@ -293,7 +293,7 @@ impl TextParser {
             .as_str()
             .to_string();
 
-        let sanitized_text = self.validator.sanitize_text(&verse_text);
+        let sanitized_text = self.validator.verse_text(&verse_text);
 
         Ok(Some(VerseData {
             number: verse_number,
@@ -331,6 +331,10 @@ impl TextParser {
         let mut verse_map = HashMap::new();
         for verse_data in verses {
             let verse = self.create_verse(&verse_data, book, chapter, version)?;
+            anyhow::ensure!(
+                !verse_map.contains_key(&verse.number),
+                "Duplicate verse in {version} {book} {chapter}:{}", verse.number
+            );
             verse_map.insert(verse.number.clone(), verse);
         }
 
@@ -487,6 +491,12 @@ impl Default for TextParser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn duplicate_verse_cannot_overwrite_text() {
+        let parser = TextParser::new().unwrap();
+        assert!(parser.parse_chapter("18 first\n18 second", "Haggai", 2, "web").is_err());
+    }
 
     #[test]
     fn test_parse_verse_line() {

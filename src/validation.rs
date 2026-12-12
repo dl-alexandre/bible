@@ -248,13 +248,26 @@ impl InputValidator {
         DuplicateReport { duplicates }
     }
 
-    pub fn sanitize_text(&self, text: &str) -> String {
-        let had_angle = text.contains('<') || text.contains('>');
+    fn strip_unsafe_content(&self, text: &str) -> String {
         let mut sanitized = self.script_pattern.replace_all(text, "").into_owned();
         sanitized = self.iframe_pattern.replace_all(&sanitized, "").into_owned();
         sanitized = self.event_handler_pattern.replace_all(&sanitized, "").into_owned();
         sanitized = self.javascript_uri_pattern.replace_all(&sanitized, "").into_owned();
-        
+        sanitized
+    }
+
+    // JSON and search need plain text. Tera escapes punctuation when rendering HTML.
+    pub fn verse_text(&self, text: &str) -> String {
+        if text.contains(['<', '>']) {
+            self.sanitize_text(text)
+        } else {
+            self.strip_unsafe_content(text)
+        }
+    }
+
+    pub fn sanitize_text(&self, text: &str) -> String {
+        let had_angle = text.contains('<') || text.contains('>');
+        let sanitized = self.strip_unsafe_content(text);
         let mut escaped = String::with_capacity(sanitized.len() * 2);
         for ch in sanitized.chars() {
             match ch {

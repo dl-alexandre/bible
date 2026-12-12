@@ -139,9 +139,15 @@ impl ProcessingPipeline {
             metrics.similarity_thresholds.levenshtein
         ));
 
-        if metrics.nulls > 0 {
+        let omissions = mappings.mappings.values().flat_map(|row| row.values())
+            .filter(|entry| matches!(entry, MappingEntry::Null { reason, .. } if reason == EDITION_OMISSION))
+            .count();
+        if omissions > 0 {
+            self.logger.info(format!("{omissions} verse entries omitted by the source editions"));
+        }
+        if metrics.nulls > omissions {
             self.logger.warning(
-                format!("{} references have null entries", metrics.nulls),
+                format!("{} unexpected missing references", metrics.nulls - omissions),
                 None,
             );
         }
@@ -289,11 +295,29 @@ impl ProcessingPipeline {
         let json_generator = JsonGenerator::new(output_dir, self.logger.clone(), minify, compress)
             .context("Failed to create JSON generator")?;
 
+        // Only include exceptions in chapter responses so comparisons work offline.
+        let mut exceptions = HashMap::new();
+        if let Some(map) = crossrefs {
+            for (reference, translations) in &map.mappings {
+                let (key, number) = reference.rsplit_once('.').context("Invalid verse reference")?;
+                for (version, entry) in translations {
+                    if matches!(entry, MappingEntry::Ref { ref_ } if ref_ == reference) {
+                        continue;
+                    }
+                    exceptions.entry((version.as_str(), key)).or_insert_with(HashMap::new)
+                        .insert(number, entry);
+                }
+            }
+        }
         let mut total_chapters = 0;
         for (version_code, chapters) in all_versions {
             for (chapter_key, chapter) in chapters {
+                let extensions = match exceptions.get(&(version_code.as_str(), chapter_key.as_str())) {
+                    Some(entries) => serde_json::json!({"crossrefs": entries}),
+                    None => serde_json::json!({}),
+                };
                 json_generator
-                    .generate_chapter_json(chapter, version_code)
+                    .generate_chapter_json(chapter, version_code, extensions)
                     .with_context(|| format!("Failed to generate JSON for {}", chapter_key))?;
                 total_chapters += 1;
             }

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'bible-shell-v5';
+const CACHE_NAME = 'bible-shell-v6';
 const MAX_DYNAMIC_ENTRIES = 80;
 const SHELL = [
   '/bible/',
